@@ -9,7 +9,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&family=Teko:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react.production.min.js"></script>
 
     <script src="https://unpkg.com/prop-types/prop-types.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -84,25 +84,25 @@
 
         /* Search Input Matching Directory */
         .modern-input {
-            background: #f4f4f5; 
+            background: #f4f4f5;
             border: 2px solid #fbbf24;
-            color: #18181b; 
+            color: #18181b;
             transition: all 0.3s ease;
         }
         .modern-input::placeholder { color: #71717a; }
         .modern-input:focus {
-            background: #ffffff; 
+            background: #ffffff;
             border-color: #fbbf24;
             outline: none;
-            box-shadow: 0 0 15px rgba(251, 191, 36, 0.6); 
+            box-shadow: 0 0 15px rgba(251, 191, 36, 0.6);
         }
-        
+
         /* Table Header Hover */
         th.sortable-header:hover {
             background-color: #e4e4e7 !important;
             color: #fbbf24 !important;
         }
-        
+
         /* Table Row Hover */
         tr.table-row:hover {
             background-color: #ffffff !important;
@@ -171,13 +171,19 @@
     const SHEET_GID = "477747733";
     const CSV_URL = `https://docs.google.com/spreadsheets/d/e/${SHEET_ID}/pub?gid=${SHEET_GID}&single=true&output=csv`;
 
+    function extractSortNumber(value) {
+        if (value === null || value === undefined) return NaN;
+        const match = String(value).match(/\d{4}|\d+(?:\.\d+)?/);
+        return match ? parseFloat(match[0]) : NaN;
+    }
+
     function PIAAChampionshipWidget() {
         const [data, setData] = useState([]);
         const [loading, setLoading] = useState(true);
         const [error, setError] = useState(null);
         const [searchTerm, setSearchTerm] = useState('');
-        const [view, setView] = useState('analytics'); // Updated to default to analytics
-        const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
+        const [view, setView] = useState('analytics');
+        const [sortConfig, setSortConfig] = useState({ key: null, direction: 'desc' });
         const [currentPage, setCurrentPage] = useState(1);
         const [itemsPerPage] = useState(50);
 
@@ -214,14 +220,15 @@
 
                             const lowerCols = cols.map(c => c.toLowerCase());
                             const winColIndex = lowerCols.findIndex(c => c.includes('winner') || c.includes('champion') || c.includes('school') || c.includes('team'));
-                            const yearColIndex = lowerCols.findIndex(c => c.includes('year') || c.includes('date'));
+                            const yearColIndex = lowerCols.findIndex(c => c.includes('year') || c.includes('date') || c.includes('season'));
                             const classColIndex = lowerCols.findIndex(c => c === 'class' || c.includes('classification') || c.includes('division'));
 
                             if (winColIndex !== -1) setWinnerColumn(cols[winColIndex]);
                             else setWinnerColumn(cols[0]);
 
-                            if (yearColIndex !== -1) setYearColumn(cols[yearColIndex]);
-                            else setYearColumn(cols[0]);
+                            const detectedYearCol = yearColIndex !== -1 ? cols[yearColIndex] : cols[0];
+                            setYearColumn(detectedYearCol);
+                            setSortConfig({ key: detectedYearCol, direction: 'desc' });
 
                             if (classColIndex !== -1) {
                                 const detectedClassCol = cols[classColIndex];
@@ -258,43 +265,60 @@
         }, [data, searchTerm]);
 
         const sortedData = useMemo(() => {
+            const activeKey = sortConfig.key || yearColumn;
+            const activeDir = sortConfig.direction || 'desc';
             let sortableItems = [...filteredData];
-            if (sortConfig.key) {
+
+            if (activeKey) {
                 sortableItems.sort((a, b) => {
-                    const valA = a[sortConfig.key] ? String(a[sortConfig.key]).toLowerCase() : '';
-                    const valB = b[sortConfig.key] ? String(b[sortConfig.key]).toLowerCase() : '';
-                    const numA = parseFloat(valA);
-                    const numB = parseFloat(valB);
-                    if (!isNaN(numA) && !isNaN(numB)) {
-                        return sortConfig.direction === 'asc' ? numA - numB : numB - numA;
+                    const rawA = a[activeKey] ? String(a[activeKey]).trim() : '';
+                    const rawB = b[activeKey] ? String(b[activeKey]).trim() : '';
+                    const numA = extractSortNumber(rawA);
+                    const numB = extractSortNumber(rawB);
+
+                    if (!isNaN(numA) && !isNaN(numB) && numA !== numB) {
+                        return activeDir === 'asc' ? numA - numB : numB - numA;
                     }
-                    if (valA < valB) return sortConfig.direction === 'asc' ? -1 : 1;
-                    if (valA > valB) return sortConfig.direction === 'asc' ? 1 : -1;
+
+                    const valA = rawA.toLowerCase();
+                    const valB = rawB.toLowerCase();
+                    if (valA < valB) return activeDir === 'asc' ? -1 : 1;
+                    if (valA > valB) return activeDir === 'asc' ? 1 : -1;
                     return 0;
                 });
             }
             return sortableItems;
-        }, [filteredData, sortConfig]);
+        }, [filteredData, sortConfig, yearColumn]);
 
         const isClassMode = classColumn && availableClasses.length > 0 && searchTerm === '';
 
         const displayItems = useMemo(() => {
             if (isClassMode) {
                 const currentClass = availableClasses[currentClassIndex];
-                return sortedData.filter(row => row[classColumn] === currentClass);
+                return sortedData
+                    .filter(row => row[classColumn] === currentClass)
+                    .sort((a, b) => {
+                        const yearA = extractSortNumber(a[yearColumn]);
+                        const yearB = extractSortNumber(b[yearColumn]);
+                        if (!isNaN(yearA) && !isNaN(yearB) && yearA !== yearB) {
+                            return yearB - yearA;
+                        }
+                        return String(b[yearColumn] || '').localeCompare(String(a[yearColumn] || ''));
+                    });
             } else {
                 return sortedData.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
             }
-        }, [isClassMode, sortedData, availableClasses, currentClassIndex, classColumn, currentPage, itemsPerPage]);
+        }, [isClassMode, sortedData, availableClasses, currentClassIndex, classColumn, yearColumn, currentPage, itemsPerPage]);
 
         const pageCount = Math.ceil(sortedData.length / itemsPerPage);
 
         const requestSort = (key) => {
-            let direction = 'asc';
-            if (sortConfig.key === key && sortConfig.direction === 'asc') {
-                direction = 'desc';
+            let direction = key === yearColumn ? 'desc' : 'asc';
+            if (sortConfig.key === key) {
+                direction = sortConfig.direction === 'asc' ? 'desc' : 'asc';
             }
             setSortConfig({ key, direction });
+            setCurrentPage(1);
         };
 
         const stats = useMemo(() => {
@@ -317,14 +341,12 @@
             const sortedTeams = Object.entries(counts)
                 .map(([key, count]) => ({ name: nameMap[key], count }))
                 .sort((a, b) => b.count - a.count);
-            // Updated to slice the top 15 teams
             return { topTeams: sortedTeams.slice(0, 15), totalChamps: data.length, uniqueTeams: Object.keys(counts).length };
         }, [data, winnerColumn]);
 
-        // UPDATED: Chart colors gradient fading from Gold down to Black expanded to 15 colors
         const CHART_COLORS = [
-            '#fbbf24', '#eab222', '#d9a621', '#c8991f', '#b78d1e', 
-            '#a6801c', '#95741b', '#846719', '#735b18', '#624e16', 
+            '#fbbf24', '#eab222', '#d9a621', '#c8991f', '#b78d1e',
+            '#a6801c', '#95741b', '#846719', '#735b18', '#624e16',
             '#514215', '#403513', '#2f2912', '#1e1c10', '#0f0f0f'
         ];
 
@@ -345,14 +367,14 @@
                 {/* SCROLLING DISCLAIMER */}
                 <div className="ticker-wrap">
                     <div className="ticker-item">
-                        • DATA SOURCED FROM PUBLIC RECORDS • INFORMATION MAY VARY • CHECK LOCAL LISTINGS FOR ACCURACY • DISCLAIMER: This database pulls publicly available information from the internet to update and may not be 100% accurate.
+- DATA SOURCED FROM PUBLIC RECORDS • INFORMATION MAY VARY • CHECK LOCAL LISTINGS FOR ACCURACY • DISCLAIMER: This database pulls publicly available information from the internet to update and may not be 100% accurate.
                     </div>
                 </div>
 
                 {/* TOP NAVIGATION BAR */}
                 <nav className="bg-pahs-dark text-white shadow-xl sticky top-0 z-50 border-b border-white/10">
                     <div className="max-w-7xl mx-auto px-4 md:px-8 py-4 flex items-center justify-between">
-                        
+
                         {/* Left side contains Back Button & Title */}
                         <div className="flex items-center gap-4">
                             <a href="index.html" className="group flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-pahs-gold text-white hover:text-black border border-white/10 hover:border-pahs-gold rounded-lg transition-all duration-300">
@@ -367,7 +389,7 @@
                             <Trophy className="text-pahs-gold" size={24} />
                             <span className="font-bold">PAHS<span className="text-pahs-gold">Football</span></span>
                         </div>
-                        
+
                     </div>
                 </nav>
 
@@ -381,7 +403,7 @@
                                     <Medal size={16} /> Public Records
                                 </div>
                                 <h2 className="text-3xl md:text-4xl font-extrabold text-gray-900 font-head tracking-wide uppercase">State Title Archive</h2>
-                                <p className="text-gray-600 mt-1 font-medium">Searchable archive of Pennsylvania state football titles.</p>
+                                <p className="text-gray-600 mt-1 font-medium">Searchable archive of Pennsylvania state football titles (newest first).</p>
                             </div>
 
                             {/* View Toggles */}
@@ -565,13 +587,11 @@
                                 <div className="flex items-center justify-between mb-8">
                                     <div>
                                         <h3 className="text-2xl font-bold font-head uppercase tracking-wide text-gray-900">Leaderboard</h3>
-                                        {/* Updated to state Top 15 Schools */}
                                         <p className="text-sm font-medium text-gray-600">Top 15 Schools by Championship Count</p>
                                     </div>
                                 </div>
                                 {BarChart ? (
                                     <div className="h-[700px] w-full">
-                                        {/* Increased height to 700px to accommodate 15 teams comfortably */}
                                         <ResponsiveContainer width="100%" height="100%">
                                             <BarChart data={stats.topTeams} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
                                                 <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#d4d4d8" />
@@ -628,7 +648,6 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
     import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
 
-    // Your Firebase Config
     const firebaseConfig = {
         apiKey: "AIzaSyDUYZtoan7SgDO6VUi3LT50wFPSMdObEfM",
         authDomain: "pahs-football.firebaseapp.com",
@@ -639,26 +658,17 @@
         measurementId: "G-2J69C1LS6D"
     };
 
-    // Initialize Firebase
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
 
-    // This listens for login state changes
     onAuthStateChanged(auth, (user) => {
         if (user) {
-            // User IS logged in
             console.log("Welcome back, " + user.email);
-            // Example: Change a "Login" button to say "My Account" or "Logout"
-            // document.getElementById("navLoginBtn").innerText = "Logout";
         } else {
-            // User is NOT logged in
             console.log("No user is logged in.");
-            // Example: If this is a protected page, kick them back to login
-            // window.location.href = "login.html";
         }
     });
 
-    // Optional: A function to log the user out if you add a logout button
     window.logoutUser = function() {
         signOut(auth).then(() => {
             window.location.href = "login.html";
